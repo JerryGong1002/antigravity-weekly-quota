@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.6 — 2026-11-14
+
+- Switched the Cloud Code API endpoint to `https://daily-cloudcode-pa.googleapis.com/v1internal` to match active Antigravity IDE, Hub, and language server traffic after post-reset quota divergence on `cloudcode-pa.googleapis.com`.
+- Added automatic post-reset refresh scheduling, window-focus refresh when stale or past reset, fresh-on-click details refresh, and 30-second countdown updates without extra network calls.
+- Improved OAuth token selection and recovery: prefer newer/matching credentials, store only a `refresh_token_hash` alongside the cached access token to detect account switches, and retry once on HTTP 401.
+- Added `%USERPROFILE%\.gemini\bin\agy.exe` as a fallback lookup path for Antigravity IDE installations.
+
 ## 0.3.5 — 2026-10-23
 
 - Added a separate Argon weekly meter to the status bar, hover table, and details list.

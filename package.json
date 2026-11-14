@@ -2,7 +2,7 @@
   "name": "antigravity-weekly-quota",
   "displayName": "Antigravity 5h/Weekly Quota",
   "description": "Show Gemini, Claude/GPT and separate Argon weekly quota in Antigravity IDE and VS Code using your saved agy sign-in.",
-  "version": "0.3.5",
+  "version": "0.3.6",
   "publisher": "local-jerry",
   "license": "MIT",
   "repository": {

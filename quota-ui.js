@@ -105,13 +105,52 @@ function formatQuotaTable(groups, now = Date.now()) {
   ].join('');
 }
 
+function resetTimes(quota) {
+  if (!quota) return [];
+  const times = [];
+  for (const group of normalize(quota)) {
+    for (const bucket of [group.weekly, group.fiveHour, group.modelQuota]) {
+      const timestamp = bucket?.resetTime ? new Date(bucket.resetTime).getTime() : NaN;
+      if (Number.isFinite(timestamp)) times.push(timestamp);
+    }
+  }
+  return times;
+}
+
+/**
+ * Return true when any active bucket reset after the snapshot was fetched.
+ * Requiring reset > fetchedAt prevents refresh loops if the server returns past reset times.
+ */
+function hasResetElapsed(quota, now = Date.now(), fetchedAt = 0) {
+  return resetTimes(quota).some((reset) => reset > fetchedAt && reset <= now);
+}
+
+/**
+ * Return delay in ms until the soonest future reset plus graceMs, or undefined if none.
+ */
+function nextResetDelayMs(quota, now = Date.now(), graceMs = 3000, maxDelayMs = 24 * 60 * 60 * 1000) {
+  const upcoming = resetTimes(quota).filter((reset) => reset > now);
+  if (!upcoming.length) return undefined;
+  const soonest = Math.min(...upcoming);
+  return Math.min(maxDelayMs, Math.max(1000, soonest - now + graceMs));
+}
+
+function shouldRefreshData(latest, now = Date.now(), minAgeMs = 30_000) {
+  if (!latest || !latest.quota) return true;
+  if (hasResetElapsed(latest.quota, now, latest.fetchedAt || 0)) return true;
+  return now - (latest.fetchedAt || 0) >= minAgeMs;
+}
+
 module.exports = {
   canonicalGroupName,
   formatQuotaTable,
   formatReset,
   formatStatus,
   formatStatusSegment,
+  hasResetElapsed,
+  nextResetDelayMs,
   normalize,
   percent,
   quotaIndicator,
+  shouldRefreshData,
 };

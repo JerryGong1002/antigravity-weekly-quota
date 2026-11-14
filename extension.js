@@ -6,19 +6,25 @@ const {
   formatQuotaTable,
   formatReset,
   formatStatus,
+  hasResetElapsed,
+  nextResetDelayMs,
   normalize,
   percent,
   quotaIndicator,
+  shouldRefreshData,
 } = require('./quota-ui');
 
 let statusItem;
 let refreshTimer;
+let resetTimer;
+let renderTimer;
 let latest;
-let refreshing = false;
+let refreshPromise;
+let lastRefreshFailed = false;
 
-function renderStatus(data) {
+function renderStatus(data, now = Date.now()) {
   const groups = normalize(data.quota);
-  const statusText = formatStatus(groups);
+  const statusText = formatStatus(groups, now);
 
   statusItem.text = statusText || '⚪ Quota unavailable';
   statusItem.backgroundColor = undefined;
@@ -26,7 +32,7 @@ function renderStatus(data) {
   const tooltip = new vscode.MarkdownString(undefined, true);
   tooltip.supportHtml = true;
   tooltip.appendMarkdown('### Antigravity 5h/Weekly Quota\n\n');
-  tooltip.appendMarkdown(`${formatQuotaTable(groups)}\n\n`);
+  tooltip.appendMarkdown(`${formatQuotaTable(groups, now)}\n\n`);
   if (groups.some((group) => group.modelQuota)) tooltip.appendMarkdown('Model quota: lowest reported Gemini model balance; window unspecified by server.\n\n');
   if (data.quota.warning) tooltip.appendText(data.quota.warning);
   if (data.account) tooltip.appendMarkdown(`\nPlan: ${data.account}`);
@@ -43,49 +49,75 @@ function renderError(error) {
   statusItem.show();
 }
 
-async function refresh(context, notify = false) {
-  if (refreshing) return;
-  refreshing = true;
-  statusItem.text = '$(sync~spin) AG quota';
-  statusItem.show();
-  try {
-    let cachedToken;
-    const cached = await context.secrets.get('agyWeeklyQuota.accessToken');
-    if (cached) cachedToken = JSON.parse(cached);
-    latest = await fetchQuota(context.extensionPath, cachedToken);
-    await context.secrets.store('agyWeeklyQuota.accessToken', JSON.stringify(latest.token));
-    renderStatus(latest);
-    if (notify) vscode.window.showInformationMessage('Antigravity quota refreshed.');
-  } catch (error) {
-    renderError(error);
-    if (notify) vscode.window.showErrorMessage(`Failed to refresh Antigravity quota: ${error.message}`);
-  } finally {
-    refreshing = false;
+function scheduleResetRefresh(context) {
+  if (resetTimer) {
+    clearTimeout(resetTimer);
+    resetTimer = undefined;
+  }
+  const delay = nextResetDelayMs(latest?.quota);
+  if (delay !== undefined) {
+    resetTimer = setTimeout(() => refresh(context, false), delay);
   }
 }
 
+async function readCachedToken(context) {
+  try {
+    const cached = await context.secrets.get('agyWeeklyQuota.accessToken');
+    return cached ? JSON.parse(cached) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function refresh(context, notify = false) {
+  if (refreshPromise) return refreshPromise;
+  if (notify || !latest || lastRefreshFailed) {
+    statusItem.text = '$(sync~spin) AG quota';
+    statusItem.show();
+  }
+  refreshPromise = (async () => {
+    try {
+      const cachedToken = await readCachedToken(context);
+      latest = await fetchQuota(context.extensionPath, cachedToken);
+      await context.secrets.store('agyWeeklyQuota.accessToken', JSON.stringify(latest.token));
+      lastRefreshFailed = false;
+      renderStatus(latest);
+      scheduleResetRefresh(context);
+      if (notify) vscode.window.showInformationMessage('Antigravity quota refreshed.');
+    } catch (error) {
+      lastRefreshFailed = true;
+      renderError(error);
+      if (notify) vscode.window.showErrorMessage(`Failed to refresh Antigravity quota: ${error.message}`);
+    } finally {
+      refreshPromise = undefined;
+    }
+  })();
+  return refreshPromise;
+}
+
 async function showDetails(context) {
-  if (!latest) await refresh(context, false);
+  if (shouldRefreshData(latest)) await refresh(context, false);
   if (!latest) return;
+  const now = Date.now();
   const items = [];
   for (const group of normalize(latest.quota)) {
     if (group.modelQuota) {
       for (const model of latest.quota.modelQuotas) items.push({
         label: `${quotaIndicator(percent(model))} ${model.displayName} — ${percent(model)}% model quota remaining`,
-        description: `Resets in ${formatReset(model.resetTime)}; window unspecified`,
+        description: `Resets in ${formatReset(model.resetTime, now)}; window unspecified`,
       });
     }
     if (!group.weekly && !group.fiveHour && !group.modelQuota) items.push({ label: `${group.name} — quota not reported` });
     if (group.weekly) {
       items.push({
         label: `${quotaIndicator(percent(group.weekly))} ${group.name} — ${percent(group.weekly)}% weekly remaining`,
-        description: `Resets in ${formatReset(group.weekly.resetTime)}`,
+        description: `Resets in ${formatReset(group.weekly.resetTime, now)}`,
       });
     }
     if (group.fiveHour) {
       items.push({
         label: `${quotaIndicator(percent(group.fiveHour))} ${group.name} — ${percent(group.fiveHour)}% 5h remaining`,
-        description: `Resets in ${formatReset(group.fiveHour.resetTime)}`,
+        description: `Resets in ${formatReset(group.fiveHour.resetTime, now)}`,
       });
     }
   }
@@ -94,10 +126,19 @@ async function showDetails(context) {
 
 function schedule(context) {
   if (refreshTimer) clearInterval(refreshTimer);
+  if (renderTimer) clearInterval(renderTimer);
   const seconds = vscode.workspace
     .getConfiguration('antigravityWeeklyQuota')
     .get('refreshIntervalSeconds', 120);
   refreshTimer = setInterval(() => refresh(context, false), Math.max(60, seconds) * 1000);
+  renderTimer = setInterval(() => {
+    if (!latest || refreshPromise || lastRefreshFailed) return;
+    if (hasResetElapsed(latest.quota, Date.now(), latest.fetchedAt)) {
+      refresh(context, false);
+      return;
+    }
+    renderStatus(latest);
+  }, 30_000);
 }
 
 function activate(context) {
@@ -108,10 +149,13 @@ function activate(context) {
     statusItem,
     vscode.commands.registerCommand('antigravityWeeklyQuota.refresh', () => refresh(context, true)),
     vscode.commands.registerCommand('antigravityWeeklyQuota.showDetails', () => showDetails(context)),
+    vscode.window.onDidChangeWindowState((state) => {
+      if (state.focused && shouldRefreshData(latest)) refresh(context, false);
+    }),
     vscode.workspace.onDidChangeConfiguration((event) => {
       if (event.affectsConfiguration('antigravityWeeklyQuota')) {
         schedule(context);
-        if (latest) renderStatus(latest);
+        if (latest && !lastRefreshFailed) renderStatus(latest);
       }
     })
   );
@@ -121,6 +165,8 @@ function activate(context) {
 
 function deactivate() {
   if (refreshTimer) clearInterval(refreshTimer);
+  if (resetTimer) clearTimeout(resetTimer);
+  if (renderTimer) clearInterval(renderTimer);
 }
 
 module.exports = { activate, deactivate };

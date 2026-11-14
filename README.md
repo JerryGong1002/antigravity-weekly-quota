@@ -4,7 +4,7 @@ A Windows extension for Antigravity IDE and VS Code that shows remaining Gemini 
 
 **Open the IDE and quota refreshes automatically.** After installing and signing in to Antigravity CLI (`agy`) once, you do not need to keep a CLI session or the standalone Antigravity app running. The extension reuses the saved sign-in and queries Google's remote quota API directly.
 
-Version **0.3.5** adds a separate Argon weekly meter when the server reports an enabled Argon bucket.
+Version **0.3.6** queries the active `daily-cloudcode-pa.googleapis.com` backend and refreshes automatically across quota resets and window focus changes.
 
 ![Antigravity 5h/Weekly Quota hover panel](assets/antigravity-5h-weekly-quota.png)
 
@@ -48,7 +48,7 @@ Indicator colors are based on the remaining quota:
 - At least one successful `agy` sign-in
 - Internet access to Google's Cloud Code and OAuth endpoints
 
-The saved agy sign-in and installed binary are required; a running agy process is not. Set `AGY_PATH` in the IDE's environment if the binary is outside `%LOCALAPPDATA%\agy\bin\agy.exe`.
+The saved agy sign-in and installed binary are required; a running agy process is not. The extension checks `AGY_PATH`, `%LOCALAPPDATA%\agy\bin\agy.exe`, and `%USERPROFILE%\.gemini\bin\agy.exe`. Set `AGY_PATH` in the IDE's environment if the binary is installed elsewhere.
 
 ## Installation
 
@@ -71,13 +71,13 @@ The saved agy sign-in and installed binary are required; a running agy process i
 - Click the status item to open a detailed quota list.
 - Run **Antigravity 5h/Weekly Quota: Refresh** from the Command Palette to refresh immediately.
 
-The refresh interval defaults to 120 seconds and can be changed with `antigravityWeeklyQuota.refreshIntervalSeconds`.
+The refresh interval defaults to 120 seconds and can be changed with `antigravityWeeklyQuota.refreshIntervalSeconds`. The extension also updates countdown text locally every 30 seconds, schedules a one-shot refresh shortly after an upcoming bucket `resetTime`, and refreshes when the window regains focus or when opening the details list if the snapshot is stale or past a reset.
 
 ## Data source and compatibility
 
-The extension calls `loadCodeAssist` and `retrieveUserQuotaSummary` on `https://cloudcode-pa.googleapis.com/v1internal`, using the compatibility User-Agent `antigravity/hub/2.25.0 windows/amd64`. It does not connect to a local language server.
+The extension calls `loadCodeAssist` and `retrieveUserQuotaSummary` on `https://daily-cloudcode-pa.googleapis.com/v1internal`, using the compatibility User-Agent `antigravity/hub/2.25.0 windows/amd64`. It does not connect to a local language server.
 
-On October 23, 2026, testing with the same credential, project, and request body showed that the legacy `antigravity/cli/1.0.9` identity omitted Gemini summary buckets, while the Hub identity returned explicit `gemini-weekly` and `gemini-5h` buckets. Switching back to the CLI identity reproduced the omission. Both production and daily hosts returned the Gemini summary with the Hub identity; the extension uses production. This request identity is also used by [CodexBar's Antigravity OAuth integration](https://github.com/steipete/CodexBar/blob/main/docs/antigravity.md).
+On October 23, 2026, testing with the same credential, project, and request body showed that the legacy `antigravity/cli/1.0.9` identity omitted Gemini summary buckets, while the Hub identity returned explicit `gemini-weekly` and `gemini-5h` buckets. Switching back to the CLI identity reproduced the omission. Initially production and daily hosts returned matching data, but as of November 14, 2026, active Antigravity IDE, Hub, and language server clients use `daily-cloudcode-pa.googleapis.com` while `cloudcode-pa.googleapis.com` retained stale pre-reset Gemini and Argon balances and omitted newer models such as Gemini 4 Hydrogen, so the extension now targets `daily-cloudcode-pa.googleapis.com`. This request identity is also used by [CodexBar's Antigravity OAuth integration](https://github.com/steipete/CodexBar/blob/main/docs/antigravity.md).
 
 When Gemini summary data is missing, the extension calls `fetchAvailableModels`. Its model quota fallback appears separately from Weekly and 5h; it never fills a missing weekly bucket with a model balance. The current Hub 2.25.0 identity also returns the separate `gemini-argon-wtu-weekly` bucket remotely. Argon appears after Claude in the status bar, hover table, and details list, with only a weekly value. Accounts without an enabled separate bucket have no Argon row. The server describes paid Pro Argon quota as separate and Ultra Argon usage as part of the larger shared Gemini pool; Ultra behavior has not been tested with an Ultra account. Reading quota in the IDE does not require that IDE to support using the model.
 
