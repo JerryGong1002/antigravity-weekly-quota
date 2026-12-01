@@ -36,6 +36,14 @@ test('percent rounds and clamps remaining quota', () => {
   assert.equal(percent({ remainingFraction: -0.1 }), 0);
 });
 
+test('full Claude windows without reset times are ready in the status and table', () => {
+  const group = { name: 'Claude', weekly: { remainingFraction: 1 }, fiveHour: { remainingFraction: 1 } };
+  assert.equal(formatStatusSegment(group), '🟢 Claude 100% Ready · 🟢 100% Ready');
+  assert.equal(formatQuotaTable([group]).match(/>Ready<\/td>/g).length, 2);
+  assert.equal(formatReset(undefined, 0, 0.999), 'Unknown');
+  assert.equal(formatReset('invalid', 0, 1), 'Unknown');
+});
+
 test('normalization keeps only canonical Gemini and Claude rows in order', () => {
   const quota = {
     groups: [

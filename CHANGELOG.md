@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.7 — 2026-12-01
+
+- Show Ready for a full quota window when the service omits its reset time. Keep displaying any reported countdown.
+
 ## 0.3.6 — 2026-11-14
 
 - Switched the Cloud Code API endpoint to `https://daily-cloudcode-pa.googleapis.com/v1internal` to match active Antigravity IDE, Hub, and language server traffic after post-reset quota divergence on `cloudcode-pa.googleapis.com`.

@@ -95,6 +95,13 @@ function refresh(context, notify = false) {
   return refreshPromise;
 }
 
+function resetDescription(bucket, now) {
+  const reset = formatReset(bucket.resetTime, now, bucket.remainingFraction);
+  if (reset === 'Ready') return 'Full quota available';
+  if (reset === 'Unknown') return 'Reset time unavailable';
+  return reset === 'Now' ? 'Resets now' : `Resets in ${reset}`;
+}
+
 async function showDetails(context) {
   if (shouldRefreshData(latest)) await refresh(context, false);
   if (!latest) return;
@@ -104,20 +111,20 @@ async function showDetails(context) {
     if (group.modelQuota) {
       for (const model of latest.quota.modelQuotas) items.push({
         label: `${quotaIndicator(percent(model))} ${model.displayName} — ${percent(model)}% model quota remaining`,
-        description: `Resets in ${formatReset(model.resetTime, now)}; window unspecified`,
+        description: `${resetDescription(model, now)}; window unspecified`,
       });
     }
     if (!group.weekly && !group.fiveHour && !group.modelQuota) items.push({ label: `${group.name} — quota not reported` });
     if (group.weekly) {
       items.push({
         label: `${quotaIndicator(percent(group.weekly))} ${group.name} — ${percent(group.weekly)}% weekly remaining`,
-        description: `Resets in ${formatReset(group.weekly.resetTime, now)}`,
+        description: `${resetDescription(group.weekly, now)}`,
       });
     }
     if (group.fiveHour) {
       items.push({
         label: `${quotaIndicator(percent(group.fiveHour))} ${group.name} — ${percent(group.fiveHour)}% 5h remaining`,
-        description: `Resets in ${formatReset(group.fiveHour.resetTime, now)}`,
+        description: `${resetDescription(group.fiveHour, now)}`,
       });
     }
   }

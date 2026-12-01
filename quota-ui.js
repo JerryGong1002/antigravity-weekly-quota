@@ -10,8 +10,8 @@ function percent(bucket) {
   return Math.max(0, Math.min(100, Math.round((bucket?.remainingFraction ?? 0) * 100)));
 }
 
-function formatReset(resetTime, now = Date.now()) {
-  if (!resetTime) return 'Unknown';
+function formatReset(resetTime, now = Date.now(), remainingFraction) {
+  if (!resetTime) return remainingFraction === 1 ? 'Ready' : 'Unknown';
   const reset = new Date(resetTime).getTime();
   if (!Number.isFinite(reset)) return 'Unknown';
 
@@ -69,13 +69,13 @@ function normalize(quota) {
 function formatBucket(bucket, now = Date.now()) {
   if (!bucket) return '⚪ —';
   const remaining = percent(bucket);
-  return `${quotaIndicator(remaining)} ${remaining}% ${formatReset(bucket.resetTime, now)}`;
+  return `${quotaIndicator(remaining)} ${remaining}% ${formatReset(bucket.resetTime, now, bucket.remainingFraction)}`;
 }
 
 function formatStatusSegment(group, now = Date.now()) {
-  if (group.modelQuota) return `${quotaIndicator(percent(group.modelQuota))} ${group.name} ${percent(group.modelQuota)}% model ${formatReset(group.modelQuota.resetTime, now)}`;
+  if (group.modelQuota) return `${quotaIndicator(percent(group.modelQuota))} ${group.name} ${percent(group.modelQuota)}% model ${formatReset(group.modelQuota.resetTime, now, group.modelQuota.remainingFraction)}`;
   const weekly = group.weekly
-    ? `${quotaIndicator(percent(group.weekly))} ${group.name} ${percent(group.weekly)}% ${formatReset(group.weekly.resetTime, now)}`
+    ? `${quotaIndicator(percent(group.weekly))} ${group.name} ${percent(group.weekly)}% ${formatReset(group.weekly.resetTime, now, group.weekly.remainingFraction)}`
     : `⚪ ${group.name} —`;
   return group.name === 'Argon' ? weekly : `${weekly} · ${formatBucket(group.fiveHour, now)}`;
 }
@@ -86,7 +86,7 @@ function formatStatus(groups, now = Date.now()) {
 
 function formatQuotaCells(bucket, now) {
   if (!bucket) return '<td align="center">&nbsp;—</td><td align="center">—</td>';
-  return `<td align="center">&nbsp;${percent(bucket)}%</td><td align="center">${formatReset(bucket.resetTime, now)}</td>`;
+  return `<td align="center">&nbsp;${percent(bucket)}%</td><td align="center">${formatReset(bucket.resetTime, now, bucket.remainingFraction)}</td>`;
 }
 
 function formatQuotaTable(groups, now = Date.now()) {
